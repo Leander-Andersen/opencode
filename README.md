@@ -1,90 +1,49 @@
-<p align="center">
-  <a href="https://opencode.ai">
-    <picture>
-      <source srcset=".github/assets/logo-ornate-dark.svg" media="(prefers-color-scheme: dark)">
-      <source srcset=".github/assets/logo-ornate-light.svg" media="(prefers-color-scheme: light)">
-      <img src=".github/assets/logo-ornate-light.svg" alt="OpenCode logo">
-    </picture>
-  </a>
-</p>
-<p align="center">The open source AI coding agent.</p>
-<p align="center">
-  <a href="https://opencode.ai/discord"><img alt="Discord" src="https://img.shields.io/discord/1391832426048651334?style=flat-square&label=discord" /></a>
-  <a href="https://www.npmjs.com/package/@opencode/cli"><img alt="npm" src="https://img.shields.io/npm/v/@opencode/cli?style=flat-square" /></a>
-  <a href="https://github.com/anomalyco/opencode/actions/workflows/release.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/anomalyco/opencode/release.yml?style=flat-square&branch=dev" /></a>
-</p>
+# OpenCode · Leander beta
 
-<p align="center">
-  <a href="README.md">English</a> |
-  <a href="README.zh.md">简体中文</a> |
-  <a href="README.zht.md">繁體中文</a> |
-  <a href="README.ko.md">한국어</a> |
-  <a href="README.de.md">Deutsch</a> |
-  <a href="README.es.md">Español</a> |
-  <a href="README.fr.md">Français</a> |
-  <a href="README.it.md">Italiano</a> |
-  <a href="README.da.md">Dansk</a> |
-  <a href="README.ja.md">日本語</a> |
-  <a href="README.pl.md">Polski</a> |
-  <a href="README.ru.md">Русский</a> |
-  <a href="README.bs.md">Bosanski</a> |
-  <a href="README.ar.md">العربية</a> |
-  <a href="README.no.md">Norsk</a> |
-  <a href="README.br.md">Português (Brasil)</a> |
-  <a href="README.th.md">ไทย</a> |
-  <a href="README.tr.md">Türkçe</a> |
-  <a href="README.uk.md">Українська</a> |
-  <a href="README.bn.md">বাংলা</a> |
-  <a href="README.gr.md">Ελληνικά</a> |
-  <a href="README.vi.md">Tiếng Việt</a>
-</p>
+**[Download the Debian build](https://github.com/Leander-Andersen/opencode/actions/workflows/fork-debian.yml?query=branch%3Adev+event%3Apush+is%3Asuccess)** · [Installer](./install-opencode.sh) · [Installer tests](https://github.com/Leander-Andersen/opencode/actions/workflows/fork-install.yml)
 
-[![OpenCode Terminal UI](services/site/public/v1/docs/assets/lander/screenshot.png)](https://opencode.ai)
+This independent fork of [OpenCode](https://github.com/anomalyco/opencode) builds the AI coding CLI and embedded web UI for **Debian amd64 (x86-64, glibc)**. Leander beta builds come from this repository’s `dev` branch. The upstream OpenCode team does not publish or support these builds.
 
----
+## Install the Debian package
 
-### Installation
+Sign in to GitHub, open the [successful dev builds](https://github.com/Leander-Andersen/opencode/actions/workflows/fork-debian.yml?query=branch%3Adev+event%3Apush+is%3Asuccess), and select the newest successful **push**. Under **Artifacts**, download **`opencode-leander-deb-…`**. Extract the ZIP into an empty folder. In that folder, run
 
 ```bash
-# YOLO
-curl -fsSL https://opencode.ai/v2/install | bash
-
-# Package managers
-npm i -g @opencode/cli@latest      # or bun/pnpm/yarn
-brew install anomalyco/tap/opencode-v2 # macOS and Linux (recommended, always up to date)
-brew install opencode              # macOS and Linux (official brew formula, updated less)
-sudo pacman -S opencode            # Arch Linux (Stable)
-paru -S opencode-beta              # Arch Linux (Latest from AUR)
-mise use -g opencode               # Any OS
-nix run github:anomalyco/opencode  # Nix
+sha256sum -c SHA256SUMS && sudo apt install ./opencode-leander_*.deb
+opencode-leander --version
 ```
 
-> [!TIP]
-> Remove versions older than 0.1.x before installing.
+You can also open the verified `.deb` in a graphical package installer. Repeat with a newer package to upgrade. This installs `/usr/bin/opencode-leander` without adding an APT repository. An existing service that runs `~/.opencode/bin/opencode` will keep using that file.
 
-### Desktop App (BETA)
+## Get the latest build from the terminal
 
-OpenCode is also available as a desktop application. Download it from [opencode.ai/download](https://opencode.ai/download).
-
-| Platform              | Download                           |
-| --------------------- | ---------------------------------- |
-| macOS (Apple Silicon) | `opencode-desktop-mac-arm64.dmg`   |
-| macOS (Intel)         | `opencode-desktop-mac-x64.dmg`     |
-| Windows               | `opencode-desktop-win-x64.exe`     |
-| Linux                 | `.deb`, `.rpm`, or `.AppImage`     |
+Run these commands as your regular user. Install the [GitHub CLI](https://cli.github.com/) and sign in with `gh auth login` if needed. GitHub requires authentication to download Actions artifacts. The installer also needs Bash, curl, CA certificates, Python 3, flock, cmp and GNU coreutils.
 
 ```bash
-# macOS (Homebrew)
-brew install --cask opencode-desktop
+curl -fsSL --proto '=https' https://raw.githubusercontent.com/Leander-Andersen/opencode/dev/install-opencode.sh -o install-opencode.sh
+less install-opencode.sh
 ```
 
-To build OpenCode (Rune) from source or try `dev` desktop builds, see [`packages/desktop`](./packages/desktop).
+Choose one installation method. Run the script with Bash even if your login shell is Zsh.
 
-#### Installation Directory
+| Goal | Command |
+| --- | --- |
+| Download the verified system package and print its APT command | `bash install-opencode.sh deb` |
+| Install the fork at `~/.opencode/bin/opencode` | `bash install-opencode.sh install` |
+| Update that per-user binary | `bash install-opencode.sh update` |
+| Restore the previous per-user binary | `bash install-opencode.sh rollback` |
 
-The install script installs OpenCode to `$HOME/.opencode/bin`.
+The script checks GitHub’s artifact digest and the enclosed SHA-256 checksum. Identical installs leave the binary and backup alone. Restart any running service yourself. Rollback only swaps the executable. Back up your data before trying a beta.
 
-### Agents
+**Use the same method for updates.** OpenCode’s built-in updater targets upstream. To suppress automatic checks, set `"update": "disable"` in your global OpenCode configuration. The installer’s `bootstrap` command explicitly installs upstream v2.7.0.
+
+## How builds work
+
+Each push to `dev` runs the [build and browser tests](./.github/workflows/fork-debian.yml). The [package script](./.github/fork/package-deb.sh) produces the Debian package. CI installs and removes it in a clean Debian container, then uploads the package and CLI as separate Actions artifacts for 90 days. A [follow-up job](./.github/workflows/fork-install.yml) tests the installer, upgrade and rollback.
+
+In `2.7.0-B.3.g6eee3fc54d.L`, **B** means beta, **3** is the build number, **g6eee3fc54d** identifies the source commit and **L** means Leander.
+
+## Agents
 
 OpenCode includes two built-in agents you can switch between with the `Tab` key.
 
@@ -99,18 +58,8 @@ This is used internally and can be invoked using `@general` in messages.
 
 Learn more about [agents](https://opencode.ai/docs/agents).
 
-### Documentation
+## Project resources
 
-For more info on how to configure OpenCode, [**head over to our docs**](https://opencode.ai/docs).
-
-### Contributing
-
-If you're interested in contributing to OpenCode, please read our [contributing docs](./CONTRIBUTING.md) before submitting a pull request.
-
-### Building on OpenCode
-
-If you are working on a project that's related to OpenCode and is using "opencode" as part of its name, for example "opencode-dashboard" or "opencode-mobile", please add a note to your README to clarify that it is not built by the OpenCode team and is not affiliated with us in any way.
-
----
-
-**Join our community** [Discord](https://discord.gg/opencode) | [X.com](https://x.com/opencode)
+- [Upstream configuration documentation](https://opencode.ai/docs)
+- [Contributing guidelines](./CONTRIBUTING.md)
+- [MIT license](./LICENSE)
