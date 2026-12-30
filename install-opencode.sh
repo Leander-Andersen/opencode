@@ -6,10 +6,14 @@
 #   less install-opencode.sh
 # Review the file, then run with bash as your regular user (including from Zsh).
 # Requires curl, CA certificates, Python 3, flock, cmp and GNU coreutils.
-# For install/update, install gh and run gh auth login once (Actions read access).
+# For install/update/deb, install gh and run gh auth login once (Actions read access).
 #   bash install-opencode.sh bootstrap   # pinned upstream executable with web UI
 #   bash install-opencode.sh install     # latest successful dev push in the fork
 #   bash install-opencode.sh update      # same selection as install
+#   bash install-opencode.sh deb         # download verified .deb here, without installing
+# Open the downloaded package with a graphical package installer or use the printed
+# apt command. This installs /usr/bin/opencode-leander separately. It does not add
+# an APT repository. Repeat deb and apt install to upgrade the system package.
 #   bash install-opencode.sh tag TAG     # explicit published fork release
 #   bash install-opencode.sh rollback    # swap with the previous local executable
 #
@@ -28,14 +32,14 @@ umask 077
 repo=Leander-Andersen/opencode
 die() { printf '%s\n' "$*" >&2; exit 1; }
 usage() {
-  echo "Usage: bash install-opencode.sh bootstrap | install | update | rollback | tag TAG"
+  echo "Usage: bash install-opencode.sh bootstrap | install | update | deb | rollback | tag TAG"
 }
 dev_sha=
 mode=${1:-help}
 case "$mode" in
   help|-h|--help) usage; exit 0 ;;
   tag) [[ $# == 2 && $2 =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]] || die 'Provide one release tag.' ;;
-  install|update|bootstrap|rollback) [[ $# == 1 ]] || die 'Unexpected arguments.' ;;
+  install|update|deb|bootstrap|rollback) [[ $# == 1 ]] || die 'Unexpected arguments.' ;;
   *) usage >&2; exit 2 ;;
 esac
 [[ $EUID != 0 ]] || die 'Run as the OpenCode user, without sudo.'
@@ -46,16 +50,20 @@ getconf GNU_LIBC_VERSION >/dev/null || die 'glibc is required.'
 for tool in curl python3 flock sha256sum timeout cmp; do
   command -v "$tool" >/dev/null || die "Missing $tool"
 done
-dir="$HOME/.opencode/bin"
-bin="$dir/opencode"
-backup="$bin.previous"
-[[ ! -L $HOME/.opencode && ! -L $dir ]] || die 'Refusing symlinked installation directory.'
-mkdir -p "$dir"
-exec 9<"$dir"
-flock -n 9 || die 'Another installation is running.'
-for f in "$bin" "$backup"; do
-  [[ ! -L $f && ( ! -e $f || -f $f ) ]] || die "Refusing to replace $f"
-done
+if [[ $mode == deb ]]; then
+  dir=$PWD
+else
+  dir="$HOME/.opencode/bin"
+  bin="$dir/opencode"
+  backup="$bin.previous"
+  [[ ! -L $HOME/.opencode && ! -L $dir ]] || die 'Refusing symlinked installation directory.'
+  mkdir -p "$dir"
+  exec 9<"$dir"
+  flock -n 9 || die 'Another installation is running.'
+  for f in "$bin" "$backup"; do
+    [[ ! -L $f && ( ! -e $f || -f $f ) ]] || die "Refusing to replace $f"
+  done
+fi
 tmp=$(mktemp -d "$dir/.install.XXXXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
 get() {
@@ -65,10 +73,10 @@ get() {
 # Resolve a single successful push, then use only that run's immutable artifact ID.
 download_dev() {
   command -v gh >/dev/null || die 'Install the GitHub CLI (gh) and run gh auth login for github.com.'
-  python3 -I - "$repo" "$tmp" <<'PY'
+  python3 -I - "$repo" "$tmp" "$mode" <<'PY'
 import hashlib, json, pathlib, re, shutil, subprocess, sys, zipfile
 
-repo, directory = sys.argv[1:]
+repo, directory, mode = sys.argv[1:]
 root = pathlib.Path(directory)
 asset = "opencode-linux-x64-baseline.tar.gz"
 
@@ -95,7 +103,8 @@ if not (run["repository"]["full_name"] == run["head_repository"]["full_name"] ==
     sys.exit("Unexpected dev workflow metadata")
 print(f"Using {repo} dev {sha} (run {run['id']})", flush=True)
 artifacts = api(f"runs/{run['id']}/artifacts")["artifacts"]
-matches = [a for a in artifacts if a["name"] == "opencode-linux-x64-" + sha]
+prefix = "opencode-leander-deb-" if mode == "deb" else "opencode-linux-x64-"
+matches = [a for a in artifacts if a["name"] == prefix + sha]
 if len(matches) != 1 or matches[0]["expired"] is not False:
     sys.exit("Dev artifact missing or expired. Re-run the dev push build on GitHub.")
 artifact = matches[0]
@@ -113,6 +122,11 @@ with archive.open("rb") as stream:
 if "sha256:" + digest.hexdigest() != artifact["digest"]:
     sys.exit("GitHub artifact SHA-256 mismatch")
 with zipfile.ZipFile(archive) as bundle:
+    if mode == "deb":
+        pattern = r"opencode-leander_[0-9]+\.[0-9]+\.[0-9]+~B\.[0-9]+\.g" + sha[:10] + r"\.L_amd64\.deb"
+        asset = next((name for name in bundle.namelist() if re.fullmatch(pattern, name)), "")
+        if not asset:
+            sys.exit("Missing Debian package for selected commit")
     if sorted(bundle.namelist()) != ["SHA256SUMS", asset] or bundle.getinfo("SHA256SUMS").file_size > 256:
         sys.exit("Unexpected artifact contents")
     checksum = bundle.read("SHA256SUMS").decode("ascii")
@@ -128,7 +142,7 @@ if [[ $mode == rollback ]]; then
   [[ -f $backup ]] || die 'No previous binary available.'
   cp "$backup" "$tmp/candidate"
 else
-  if [[ $mode == install || $mode == update ]]; then
+  if [[ $mode == install || $mode == update || $mode == deb ]]; then
     download_dev
     read -r dev_sha asset digest < "$tmp/meta"
   elif [[ $mode == bootstrap ]]; then
@@ -168,6 +182,19 @@ PY
   fi
   (cd "$tmp" && printf '%s  download\n' "$digest" | sha256sum --check --status) ||
     die 'SHA-256 mismatch. Current binary unchanged.'
+  if [[ $mode == deb ]]; then
+    # Link only after verification. Never replace an unrelated local file.
+    if [[ -e $asset || -L $asset ]]; then
+      if [[ ! -f $asset || -L $asset ]] || ! cmp -s "$tmp/download" "$asset"; then
+        die "Refusing to overwrite $asset"
+      fi
+    else
+      ln -T "$tmp/download" "$asset"
+    fi
+    echo "Verified $asset. To install or upgrade /usr/bin/opencode-leander:"
+    echo "sudo apt install ./$asset"
+    exit 0
+  fi
   if [[ $asset == *.tar.gz ]]; then
     # Never extract archive paths or links into the installation directory.
     python3 -I - "$tmp/download" > "$tmp/candidate" <<'PY'
@@ -200,7 +227,8 @@ version=$(cd "$tmp/home" && env -i HOME="$tmp/home" PATH=/usr/bin:/bin OPENCODE_
   timeout -k 5 30 "$tmp/candidate" --version 9<&-)
 [[ $version =~ ^opencode\ v[0-9]+\.[0-9]+\.[0-9]+([+-][a-zA-Z0-9.+-]+)?$ ]] || die 'Unexpected version response.'
 if [[ $mode == bootstrap && $version != 'opencode v2.7.0' ]]; then die 'Unexpected bootstrap version.'; fi
-if [[ -n ${dev_sha:-} && $version != *"-dev.${dev_sha:0:10}" ]]; then
+# Accept the first unbranded dev build while its successor is building.
+if [[ -n $dev_sha && $version != *"-B."*".g${dev_sha:0:10}.L" && $version != *"-dev.${dev_sha:0:10}" ]]; then
   die 'Binary does not match the selected dev commit.'
 fi
 echo "$version"

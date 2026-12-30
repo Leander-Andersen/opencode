@@ -57,13 +57,35 @@ jobs:
       - name: Build and exercise Linux x64
         run: |
           export OPENCODE_CHANNEL=dev OPENCODE_WEB_DIR="$RUNNER_TEMP/web"
-          OPENCODE_VERSION="$(bun -p 'require("./package.json").version')-dev.${GITHUB_SHA:0:10}"
+          OPENCODE_VERSION="$(bun -p 'require("./package.json").version')-B.${GITHUB_RUN_NUMBER}.g${GITHUB_SHA:0:10}.L"
           export OPENCODE_VERSION
           (cd packages/cli && bun run build --single --baseline --skip-install)
           bin=packages/cli/dist/cli-linux-x64-baseline/bin
           python .github/fork/smoke.py "$bin/opencode" "$OPENCODE_VERSION"
           tar -C "$bin" -czf opencode-linux-x64-baseline.tar.gz opencode
           sha256sum opencode-linux-x64-baseline.tar.gz > SHA256SUMS
+      - name: Package and test the admin install in disposable Debian
+        if: github.ref == 'refs/heads/dev'
+        run: |
+          bin=packages/cli/dist/cli-linux-x64-baseline/bin/opencode
+          version=$("$bin" --version)
+          bash .github/fork/package-deb.sh "$bin" "${version#opencode v}"
+          docker run --rm -v "$PWD/debian:/packages:ro" -w /packages debian:trixie-slim \
+            bash -euc '
+              sha256sum -c SHA256SUMS
+              apt-get update
+              apt-get install -y --no-install-recommends ./opencode-leander_*.deb
+              test "$(runuser -u nobody -- env HOME=/tmp opencode-leander --version)" = "$1"
+              apt-get remove -y opencode-leander
+              test ! -e /usr/bin/opencode-leander
+            ' bash "$version"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: github.ref == 'refs/heads/dev'
+        with:
+          name: opencode-leander-deb-${{ github.sha }}
+          retention-days: 90
+          if-no-files-found: error
+          path: debian/
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: opencode-linux-x64-${{ github.sha }}

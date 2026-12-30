@@ -42,10 +42,13 @@ jobs:
           runuser -u tester -- bash -eu <<'TEST'
           cd "$HOME"
           bin=.opencode/bin/opencode
+          bash install-opencode.sh deb
+          test "$(dpkg-deb -f ./opencode-leander_*.deb Package)" = opencode-leander
+          test ! -e .opencode/bin/opencode
           bash install-opencode.sh install
           dev=$(sha256sum "$bin")
           if [[ -n $EXPECTED ]]; then
-            [[ $("$bin" --version) == *"-dev.${EXPECTED:0:10}" ]]
+            [[ $("$bin" --version) == *"-B."*".g${EXPECTED:0:10}.L" ]]
           fi
           bash install-opencode.sh bootstrap
           base=$(sha256sum "$bin")
