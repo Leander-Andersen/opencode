@@ -1,0 +1,74 @@
+name: Debian binary and browser smoke
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-debian-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulate:
+    if: github.repository == 'Leander-Andersen/opencode' && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - name: Prepare browser simulation
+        run: |
+          python3 -m venv "$RUNNER_TEMP/browser"
+          "$RUNNER_TEMP/browser/bin/pip" install playwright==1.62.0
+          echo "$RUNNER_TEMP/browser/bin" >> "$GITHUB_PATH"
+          google-chrome --version
+      - name: Verify the upstream baseline
+        run: |
+          curl -q -fsSL --proto '=https' -o "$RUNNER_TEMP/base.tar.gz" \
+            https://github.com/anomalyco/opencode/releases/download/v2.7.0/opencode-linux-x64-baseline.tar.gz
+          echo "da3079ad0a80fa2c4c751ac5a14e1d6f7877f2529cbc417a039fe563e7171c60  $RUNNER_TEMP/base.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/base.tar.gz" -C "$RUNNER_TEMP" opencode
+          python .github/fork/smoke.py "$RUNNER_TEMP/opencode" 2.7.0
+      - name: Install locked dependencies
+        run: bun install --frozen-lockfile
+      - name: Prepare WebAssembly target
+        working-directory: packages/desktop
+        run: |
+          rustup toolchain install
+          rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: packages/desktop -> target
+          key: fork-web-wasm32
+      - name: Build Rune Web from the pushed revision
+        working-directory: packages/desktop
+        run: |
+          version=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | cut -d '"' -f2 | tail -1)
+          if ! wasm-bindgen --version | grep -Fx "wasm-bindgen $version"; then
+            cargo install wasm-bindgen-cli --locked --version "=$version" --force
+          fi
+          pwsh -NoProfile -File scripts/web.ps1 -Dev -NoServe -Out "$RUNNER_TEMP/web"
+      - name: Build and exercise Linux x64
+        run: |
+          export OPENCODE_CHANNEL=dev OPENCODE_WEB_DIR="$RUNNER_TEMP/web"
+          OPENCODE_VERSION="$(bun -p 'require("./package.json").version')-dev.${GITHUB_SHA:0:10}"
+          export OPENCODE_VERSION
+          (cd packages/cli && bun run build --single --baseline --skip-install)
+          bin=packages/cli/dist/cli-linux-x64-baseline/bin
+          python .github/fork/smoke.py "$bin/opencode" "$OPENCODE_VERSION"
+          tar -C "$bin" -czf opencode-linux-x64-baseline.tar.gz opencode
+          sha256sum opencode-linux-x64-baseline.tar.gz > SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: opencode-linux-x64-${{ github.sha }}
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            opencode-linux-x64-baseline.tar.gz
+            SHA256SUMS
