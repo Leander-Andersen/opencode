@@ -1,0 +1,60 @@
+name: Verify Debian installer
+on:
+  workflow_run:
+    workflows: [Debian binary and browser smoke]
+    branches: [dev]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  install:
+    if: >-
+      github.repository == 'Leander-Andersen/opencode' &&
+      github.ref == 'refs/heads/dev' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container: debian:trixie-slim
+    steps:
+      - name: Prepare a regular Debian user
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl gh python3 util-linux git
+          useradd -m tester
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+          ref: dev
+      - name: Install from GitHub, upgrade and roll back
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ github.event.workflow_run.head_sha }}
+        shell: bash
+        run: |
+          install -m 644 install-opencode.sh /home/tester/
+          runuser -u tester -- bash -eu <<'TEST'
+          cd "$HOME"
+          bin=.opencode/bin/opencode
+          bash install-opencode.sh install
+          dev=$(sha256sum "$bin")
+          if [[ -n $EXPECTED ]]; then
+            [[ $("$bin" --version) == *"-dev.${EXPECTED:0:10}" ]]
+          fi
+          bash install-opencode.sh bootstrap
+          base=$(sha256sum "$bin")
+          [[ $base != "$dev" ]]
+          bash install-opencode.sh update
+          [[ $(sha256sum "$bin") == "$dev" ]]
+          inode=$(stat -c %i "$bin")
+          bash install-opencode.sh update
+          [[ $(stat -c %i "$bin") == "$inode" ]]
+          bash install-opencode.sh rollback
+          [[ $(sha256sum "$bin") == "$base" ]]
+          TEST
