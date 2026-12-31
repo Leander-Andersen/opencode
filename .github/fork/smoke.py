@@ -14,6 +14,41 @@ import time
 from playwright.sync_api import sync_playwright
 
 
+def check_updates(page, origin, token, version):
+    url = origin + "/api/fork/update"
+    headers = {"Authorization": "Basic " + token, "X-OpenCode-Update": "invalid"}
+    assert page.request.post(url).status == 401
+    assert page.request.post(url, headers={**headers, "Authorization": "Basic wrong"}).status == 401
+    assert page.request.post(url, headers={"Authorization": headers["Authorization"]}).status == 403
+    assert page.request.post(url, headers={**headers, "Sec-Fetch-Site": "cross-site"}).status == 403
+    assert page.request.post(url, headers=headers).status == 409  # unmanaged test process
+
+    # Simulate the catalog without depending on live releases or restarting the CI server.
+    def catalog(route):
+        assert route.request.headers["authorization"] == headers["Authorization"]
+        assert route.request.headers["x-opencode-update"] == "list"
+        route.fulfill(json={"enabled": True, "current": version, "releases": [
+            {"tag": "pr-v" + v, "version": v, "notes": notes, "published": "2026-01-01"}
+            for v, notes in [(version, "Installed"), ("1.2.3", "<b>Selected release</b>")]
+        ]})
+
+    page.route(origin + "/api/fork/releases", catalog)
+    page.evaluate("window.dispatchEvent(new Event('opencode-server-updates'))")
+    dialog = page.locator("#server-updates")
+    dialog.locator("select").wait_for(state="visible")
+    button = dialog.get_by_role("button", name="Update", exact=True)
+    assert button.is_disabled()
+    dialog.locator("select").select_option("pr-v1.2.3")
+    assert dialog.locator("article").inner_text() == "<b>Selected release</b>"
+    assert button.is_enabled()
+    page.once("dialog", lambda prompt: prompt.accept())
+    with page.expect_request(url) as pending:
+        button.click()
+    assert pending.value.headers["x-opencode-update"] == "pr-v1.2.3"
+    dialog.get_by_text("Automatic restart unavailable", exact=False).wait_for()
+    dialog.get_by_role("button", name="Close").click()
+
+
 def simulate(origin, password, version):
     token = base64.b64encode(f"opencode:{password}".encode()).decode()
     with sync_playwright() as playwright:
@@ -59,6 +94,8 @@ def simulate(origin, password, version):
             page.reload(wait_until="domcontentloaded")
         page.locator("canvas").first.wait_for(state="visible", timeout=60000)
         assert "#" not in page.url
+        if version.endswith(".L"):
+            check_updates(page, origin, token, version)
         browser.close()
 
 

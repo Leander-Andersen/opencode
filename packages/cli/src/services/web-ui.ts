@@ -3,8 +3,10 @@ import { Effect, FileSystem } from "effect"
 import { HttpServerError, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { createHash } from "node:crypto"
 import { load, type AssetMap, type BrotliMap } from "../app-assets"
+import { serverUpdates } from "./server-updates"
 
 export const handler = Effect.fn("cli.web-ui.handler")(function* (options?: {
+  readonly updatePassword?: string
   readonly assets?: AssetMap
   readonly brotli?: BrotliMap
   readonly immutable?: boolean
@@ -17,11 +19,14 @@ export const handler = Effect.fn("cli.web-ui.handler")(function* (options?: {
         immutable: options.immutable ?? options.brotli !== undefined,
       })
     : yield* Effect.cached(load().pipe(Effect.provideService(FileSystem.FileSystem, fileSystem)))
+  const updates = serverUpdates(options?.updatePassword)
   const etags = new Map<string, string>()
   return <E, R>(api: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>) =>
     Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest
       const url = URL.parse(request.url, "http://localhost")
+      if (url?.pathname === "/api/fork/releases" || url?.pathname === "/api/fork/update")
+        return yield* Effect.promise(() => updates(request, url.pathname))
       // Serve the web shell before API authentication so a signed-out browser gets the app's sign-in screen.
       if (
         !url ||
@@ -72,6 +77,7 @@ function serveUI(
       ? cspForHtml(typeof file === "string" ? file : Buffer.from(file).toString())
       : csp(),
     "x-content-type-options": "nosniff",
+    ...(html ? { "x-frame-options": "SAMEORIGIN" } : {}),
     ...(!html && brotli?.[name] !== undefined ? { vary: "accept-encoding" } : {}),
     ...(encoded ? { "content-encoding": "br" } : {}),
   }

@@ -97,7 +97,7 @@ const processEffect = Effect.fnUntraced(function* (options: Options) {
             : randomBytes(32).toString("base64url")
       if (!password) return yield* Effect.fail(new Error("Missing server password"))
       const instanceID = randomUUID()
-      const transform = yield* WebUi.handler()
+      const transform = yield* WebUi.handler({ updatePassword: foreground && environmentPassword ? password : undefined })
       const remote = { urls: [] as ReadonlyArray<string> }
       const launch = start(
         {

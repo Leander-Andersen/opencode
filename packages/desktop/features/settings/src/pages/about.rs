@@ -212,6 +212,25 @@ fn view_impl<H: AboutHost>(s: &dyn SettingsHost, p: &Pal) -> El {
             <H as AboutHost>::with_host_mut(s, |h| copy_version(h, &copy, tx));
         })
         .child(text(label).font(BODY).color(p.muted).group_color(p.text));
+    #[cfg(target_arch = "wasm32")]
+    let version_button = col().items_center().gap(8.0).child(version_button).child(
+        row()
+            .key("settings-about-updates")
+            .role("button")
+            .label_static("Server updates")
+            .cursor(Cursor::Pointer)
+            .focus_default(p)
+            .px(12.0)
+            .h(30.0)
+            .center_y()
+            .radius(5.0)
+            .fill(p.layer2)
+            .hover(p.layer3)
+            .on_press(|s: &mut H, _: &mut Tx| {
+                <H as AboutHost>::with_host_mut(s, |h| h.open_server_updates());
+            })
+            .child(text("Server updates").font(BODY).color(p.text)),
+    );
     let link_hover = LinkPaint::new().color(p.text).underline(p.text);
     let site_words = t!("settings.about.website");
     let site = wire_external_link::<H>(

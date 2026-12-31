@@ -1517,6 +1517,7 @@ if (!needsSlash) {
   };
 
   if (!isPlayground && target.kind === 'ok') {
+    window.addEventListener("opencode-server-updates", () => showServerUpdates(pageServerKey, authState.authHeader));
     window.opencodeSetPageToken = (base, token) => dispatchAuth({ type: 'setVerified', server: base, token });
     const disarmStartupReauth = () => { startupReauthDisarmed = true; };
     window.addEventListener('pointerdown', disarmStartupReauth, { once: true, capture: true, passive: true });
@@ -1695,4 +1696,113 @@ if (!needsSlash) {
       showBootError(error);
     }
   })();
+}
+
+// Keep this dialog in the browser so it can reconnect while the server restarts.
+async function showServerUpdates(base, authorization) {
+  if (document.getElementById('server-updates')) return;
+  const dialog = document.createElement('dialog');
+  dialog.id = 'server-updates';
+  dialog.setAttribute('aria-labelledby', 'updates-title');
+  dialog.innerHTML = `
+    <style>
+      #server-updates { color-scheme:light dark; background:Canvas; color:CanvasText; font:14px/1.5 system-ui;
+        width:min(460px,88vw); max-height:85dvh; overflow:auto; padding:24px; box-sizing:border-box;
+        margin:auto; border:1px solid #8885; border-radius:16px; box-shadow:0 16px 72px #0003; user-select:text }
+      #server-updates::backdrop { background:#0007 }
+      #server-updates h2 { font-size:18px; margin:0 }
+      #server-updates small { display:block; opacity:.75; font-size:13px; overflow-wrap:anywhere }
+      #server-updates label, #server-updates h3 { display:block; margin:20px 0 6px; font:600 13px system-ui }
+      #server-updates select, #server-updates button { background:Canvas; color:CanvasText;
+        font:inherit; border:1px solid #8886; border-radius:8px; padding:7px 12px; cursor:pointer }
+      #server-updates select { width:100%; padding:8px }
+      #server-updates article { background:#8881; border-radius:8px; padding:12px; font-size:13px;
+        max-height:24dvh; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; overscroll-behavior:contain }
+      #server-updates p { font-size:13px; margin:14px 0 }
+      #server-updates footer { display:flex; justify-content:flex-end; gap:8px; margin-top:20px }
+      #server-updates button:last-child { background:CanvasText; color:Canvas }
+      #server-updates button:disabled { opacity:.45; cursor:default }
+      #server-updates button:hover:enabled { filter:brightness(.88) }
+    </style>
+    <h2 id="updates-title">Server updates</h2>
+    <small></small>
+    <section hidden>
+      <label for="update-version">Release</label>
+      <select id="update-version"></select>
+      <h3>Release notes</h3>
+      <article tabindex="0"></article>
+    </section>
+    <p role="status">Checking GitHub for releases…</p>
+    <footer><button>Close</button><button disabled>Update</button></footer>`;
+  const status = dialog.querySelector('p');
+  const select = dialog.querySelector('select');
+  const [close, update] = dialog.querySelectorAll('button');
+  close.onclick = () => dialog.close();
+  dialog.onclose = () => dialog.remove();
+  for (const type of ['keydown', 'keyup', 'pointerdown', 'pointerup', 'wheel']) {
+    dialog.addEventListener(type, event => event.stopPropagation());
+  }
+  document.body.append(dialog);
+  dialog.showModal();
+  if (!isSameOriginPageServer(base) || !authorization) {
+    status.textContent = 'Open the server directly and sign in with its password to manage updates.';
+    return;
+  }
+  async function request(path, tag, method = 'GET') {
+    const headers = { Authorization: authorization };
+    if (tag) headers['X-OpenCode-Update'] = tag;
+    const response = await fetch(base + '/api/' + path, {
+      method, headers, mode: 'same-origin', cache: 'no-store', redirect: 'error',
+      signal: AbortSignal.timeout(method === 'POST' ? 180000 : 20000),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'The server could not complete the request.');
+    return result;
+  }
+  try {
+    const { current, enabled, releases } = await request('fork/releases', 'list');
+    dialog.querySelector('small').textContent = 'Running ' + current;
+    if (!releases.length) {
+      status.textContent = 'No compatible releases found.';
+      return;
+    }
+    for (const release of releases) {
+      const channel = release.tag.split('-v')[0].toUpperCase();
+      select.add(new Option(channel + ' · ' + release.version + ' · ' + new Date(release.published).toLocaleDateString(), release.tag));
+    }
+    dialog.querySelector('section').hidden = false;
+    select.onchange = () => {
+      const release = releases[select.selectedIndex];
+      const notes = release.notes.startsWith('## Changes\n')
+        ? release.notes.split('\n\nOpenCode ')[0].slice('## Changes'.length).trim()
+        : release.notes;
+      dialog.querySelector('article').textContent = notes || 'No release notes were published.';
+      update.disabled = !enabled || current === release.version;
+      status.textContent = !enabled
+        ? 'Updates require a per-user installation running as opencode.service with Restart=always. Use the terminal for other installations.'
+        : update.disabled ? 'This version is running.' : 'Updating restarts the server for everyone. Finish active work first.';
+    };
+    select.onchange();
+    update.onclick = async () => {
+      const release = releases[select.selectedIndex];
+      if (!window.confirm('Install ' + release.tag + ' and restart the server for everyone? Older builds may lack this updater. Changing versions cannot undo database migrations.')) return;
+      select.disabled = update.disabled = true;
+      status.textContent = 'Downloading and verifying the release…';
+      try {
+        await request('fork/update', release.tag, 'POST');
+      } catch (error) {
+        status.textContent = error.message + ' Check the running version before retrying.';
+        return;
+      }
+      status.textContent = 'Restarting the server… This page will reload when the selected version is running.';
+      for (let attempt = 0; attempt < 30 && dialog.open; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        const info = await request('info').catch(() => null);
+        if (info?.version === release.version) return reloadBypassingSwNav();
+      }
+      status.textContent = 'Could not confirm the new version. Check opencode.service and reload the page.';
+    };
+  } catch (error) {
+    status.textContent = error.message;
+  }
 }

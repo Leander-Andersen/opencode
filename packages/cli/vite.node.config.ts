@@ -18,7 +18,7 @@ function rawTextPlugin(modelsSnapshot?: string): Plugin {
     enforce: "pre",
     async load(id) {
       if (modelsSnapshot && /models-dev[/\\]bundled\.[jt]s$/.test(id)) return modelsSnapshot
-      if (!id.endsWith(".md") && !id.endsWith(".txt")) return
+      if (!id.endsWith(".md") && !id.endsWith(".txt") && !id.endsWith("/install-opencode.sh")) return
       return `export default ${JSON.stringify(await readFile(id, "utf8"))}`
     },
   }

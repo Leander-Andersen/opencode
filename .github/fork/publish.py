@@ -71,6 +71,28 @@ def promote(source, version):
     return sha, digests
 
 
+def changes(sha):
+    previous = next((r["target_commitish"] for r in api("releases?per_page=100")
+                     if not r["draft"] and re.fullmatch("pr-v" + VERSION, r["tag_name"])
+                     and re.fullmatch("[a-f0-9]{40}", r["target_commitish"])), None)
+    if not previous or previous == sha:
+        return ""
+    comparison = api(f"compare/{previous}...{sha}")
+    commits = [c for c in comparison["commits"] if len(c["parents"]) == 1]
+    lines = []
+    for commit in reversed(commits[-20:]):
+        # Release notes are public. Use subjects only, without mentions or Markdown links.
+        subject = commit["commit"]["message"].partition("\n")[0][:160]
+        subject = re.sub(r"[^\w .,/:()'’+&-]", "", subject).strip()
+        if subject:
+            lines.append(f"- {subject}")
+    if not lines:
+        return ""
+    if comparison["total_commits"] > len(lines):
+        lines.append(f"Full comparison: https://github.com/{REPO}/compare/{previous}...{sha}")
+    return "## Changes\n\n" + "\n".join(lines) + "\n\n"
+
+
 def publish():
     channel = os.environ["CHANNEL"]
     version = os.environ["VERSION"]
@@ -81,15 +103,18 @@ def publish():
         digests = list(from_run(int(os.environ["BUILD_RUN"]), sha, version))
         if api("git/ref/heads/dev")["object"]["sha"] != sha:
             raise ValueError("A newer dev push superseded this build")
+        summary = changes(sha)
         source = f"https://github.com/{REPO}/actions/runs/{os.environ['BUILD_RUN']}"
     else:
         source = {"beta": "pr", "main": "beta"}[channel] + "-v" + version
         sha, digests = promote(source, version)
+        body = api(f"releases/tags/{source}")["body"] or ""
+        summary = body.partition("\n\nOpenCode ")[0] + "\n\n" if body.startswith("## Changes") else ""
     files = assets(version)
     checksums = Path("SHA256SUMS")
     checksums.write_text("".join(f"{digest}  {file.name}\n" for digest, file in zip(digests, files)))
     tag = f"{channel}-v{version}"
-    notes = (f"OpenCode {channel} build from {sha}. Source: {source}\n\n"
+    notes = (f"{summary}OpenCode {channel} build from {sha}. Source: {source}\n\n"
              "Debian amd64 with the embedded web UI. Download the .deb for the system package "
              "or the tarball for a per-user installation. Verify downloads against SHA256SUMS.\n\n"
              f"Install this channel with `bash install-opencode.sh install --channel {channel}`. "

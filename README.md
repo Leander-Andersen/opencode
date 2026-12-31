@@ -39,6 +39,28 @@ For a system package, run `bash install-opencode.sh deb --channel pr`.
 This downloads the verified `.deb` and prints the APT command. You can also open
 the file in a graphical package installer.
 
+## Update from the web UI
+
+In **Settings → About → Server updates**, choose a published build, review the
+release notes and select **Update**. Confirming interrupts active sessions for
+everyone. The page reloads after the selected version answers. This selection
+leaves the terminal installer's saved channel unchanged.
+
+Anyone with the shared server password can install a listed version. Use HTTPS
+and restrict access to trusted users. The server requires a configured password
+and a non-root per-user installation running directly as the main process of
+the system unit `opencode.service` with `Restart=always`. The server verifies
+the download and replaces its executable, then exits so systemd can restart it.
+It never needs sudo. Package installations still use APT.
+
+Older versions can remove the updater. Keep the terminal installer for recovery.
+Executable rollback cannot reverse database migrations. To upgrade from a build
+without the button, run
+
+```bash
+bash ~/install-opencode.sh update --channel pr && sudo systemctl restart opencode.service
+```
+
 ## Channels
 
 | Channel | Source | Published |

@@ -238,6 +238,8 @@ pub trait SettingsHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback +
 
     // ── About & copy feedback ─────────────────────────────────────────────────────────────────
 
+    #[cfg(target_arch = "wasm32")]
+    fn open_server_updates(&mut self) {}
     fn about_info(&self) -> AboutInfo {
         AboutInfo::default()
     }

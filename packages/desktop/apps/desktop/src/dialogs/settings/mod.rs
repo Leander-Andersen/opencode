@@ -317,6 +317,13 @@ impl SettingsHost for App {
         split::developer_section(self, p)
     }
 
+    #[cfg(target_arch = "wasm32")]
+    fn open_server_updates(&mut self) {
+        if let (Some(window), Ok(event)) = (web_sys::window(), web_sys::Event::new("opencode-server-updates")) {
+            let _ = window.dispatch_event(&event);
+        }
+    }
+
     fn about_info(&self) -> AboutInfo {
         split::about_info(self)
     }

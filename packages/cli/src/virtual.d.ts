@@ -3,3 +3,8 @@ declare module "virtual:opencode-app-assets" {
   const read: () => Uint8Array
   export default read
 }
+
+declare module "*/install-opencode.sh" {
+  const source: string
+  export default source
+}
