@@ -46,6 +46,14 @@ jobs:
         with:
           workspaces: packages/desktop -> target
           key: fork-web-wasm32
+      - name: Set the shared web and CLI version
+        run: |
+          version="$(bun -p 'require("./package.json").version')-B.${GITHUB_RUN_NUMBER}.g${GITHUB_SHA:0:10}.L"
+          {
+            echo "OPENCODE_VERSION=$version"
+            echo "OPENCODE_CHANNEL=dev"
+            echo "OPENCODE_WEB_DIR=$RUNNER_TEMP/web"
+          } >> "$GITHUB_ENV"
       - name: Build Rune Web from the pushed revision
         working-directory: packages/desktop
         run: |
@@ -53,12 +61,11 @@ jobs:
           if ! wasm-bindgen --version | grep -Fx "wasm-bindgen $version"; then
             cargo install wasm-bindgen-cli --locked --version "=$version" --force
           fi
-          pwsh -NoProfile -File scripts/web.ps1 -Dev -NoServe -Out "$RUNNER_TEMP/web"
+          pwsh -NoProfile -File scripts/web.ps1 -Dev -NoServe -Out "$OPENCODE_WEB_DIR"
+          # Settings > About reads the version compiled into the WebAssembly module.
+          LC_ALL=C grep -aFq -- "$OPENCODE_VERSION" "$OPENCODE_WEB_DIR/app_bg.wasm"
       - name: Build and exercise Linux x64
         run: |
-          export OPENCODE_CHANNEL=dev OPENCODE_WEB_DIR="$RUNNER_TEMP/web"
-          OPENCODE_VERSION="$(bun -p 'require("./package.json").version')-B.${GITHUB_RUN_NUMBER}.g${GITHUB_SHA:0:10}.L"
-          export OPENCODE_VERSION
           (cd packages/cli && bun run build --single --baseline --skip-install)
           bin=packages/cli/dist/cli-linux-x64-baseline/bin
           python .github/fork/smoke.py "$bin/opencode" "$OPENCODE_VERSION"
