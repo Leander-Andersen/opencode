@@ -89,14 +89,14 @@ def publish():
     checksums = Path("SHA256SUMS")
     checksums.write_text("".join(f"{digest}  {file.name}\n" for digest, file in zip(digests, files)))
     tag = f"{channel}-v{version}"
-    notes = (f"Leander {channel} build from {sha}. Source: {source}\n\n"
+    notes = (f"OpenCode {channel} build from {sha}. Source: {source}\n\n"
              "Debian amd64 with the embedded web UI. Download the .deb for the system package "
              "or the tarball for a per-user installation. Verify downloads against SHA256SUMS.\n\n"
              f"Install this channel with `bash install-opencode.sh install --channel {channel}`. "
              f"[Installation guide](https://github.com/{REPO}#readme)")
     flags = ["--latest"] if channel == "main" else ["--prerelease", "--latest=false"]
     subprocess.run(["gh", "release", "create", tag, "-R", REPO, "--target", sha, "--title",
-                    f"OpenCode Leander · {channel.upper()} · {version}", "--notes", notes,
+                    f"OpenCode · {channel.upper()} · {version}", "--notes", notes,
                     *flags, *files, checksums], check=True)
 
 

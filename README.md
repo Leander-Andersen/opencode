@@ -1,78 +1,76 @@
-# OpenCode · Leander
+# OpenCode
 
-**[Download from Releases](https://github.com/Leander-Andersen/opencode/releases)** · [Installer](./install-opencode.sh) · [Builds](https://github.com/Leander-Andersen/opencode/actions/workflows/fork-debian.yml) · [Installer checks and publishing](https://github.com/Leander-Andersen/opencode/actions/workflows/fork-install.yml)
+A Debian amd64 build of [OpenCode](https://github.com/anomalyco/opencode) with the CLI
+and embedded web UI in one executable. This fork tracks its own `dev` branch and
+publishes independently of the upstream project.
 
-This independent fork of [OpenCode](https://github.com/anomalyco/opencode) packages the CLI and embedded web UI for **Debian amd64 (x86-64, glibc)**. The upstream OpenCode team does not publish or support these builds.
+## Install
 
-## Choose a channel
+Download the `.deb` and `SHA256SUMS` from the same [release](https://github.com/Leander-Andersen/opencode/releases).
+In a directory containing only those two files, run
 
-| Channel | What you get | Publication |
-| --- | --- | --- |
-| **`pr`** (default) | The latest published prerelease from this fork’s `dev` branch | Automatic after build, browser, packaging and installer checks pass |
-| `beta` | A selected `pr` build | Manual promotion to a beta prerelease |
-| `main` | A selected `beta` build | Manual promotion to a regular release |
+```bash
+sha256sum --check --ignore-missing SHA256SUMS && sudo apt install ./opencode-leander_*.deb
+opencode-leander --version
+```
 
-Here `pr` means **prerelease**. Pull requests and feature branches cannot publish. Empty channels report an error and leave your installation alone. Promotion copies the verified assets unchanged, so the embedded build version stays the same. In `2.7.0-B.4.g058faf0d9b.L`, **B** marks a development build, **4** is the build number, **g058faf0d9b** identifies the commit, and **L** means Leander.
+The package installs `/usr/bin/opencode-leander`. It leaves existing per-user
+installations and services alone.
+This installs a local package. Updates require downloading a newer build.
 
-## Install or update
+## Install and update from the terminal
 
-Use your regular account. Public releases need no GitHub login. The installer requires Bash, curl, CA certificates, Python 3, flock, cmp and GNU coreutils. Download and review it in a clean directory, then run it with Bash even if you use Zsh.
+Download the [installer](./install-opencode.sh) once and review it before running it.
+Use Bash as a regular user. Public releases require no GitHub account.
 
 ```bash
 curl -fsSL --proto '=https' https://raw.githubusercontent.com/Leander-Andersen/opencode/dev/install-opencode.sh -o install-opencode.sh
 less install-opencode.sh
 ```
 
-### Per-user executable
+For a per-user installation at `~/.opencode/bin/opencode`, run
 
 ```bash
 bash install-opencode.sh install --channel pr
 ~/.opencode/bin/opencode --version
 ```
 
-- Update on the saved channel with `bash install-opencode.sh update`.
-- Switch channels with `bash install-opencode.sh update --channel beta` or `bash install-opencode.sh update --channel main` once those channels have builds.
-- Restore the previous executable with `bash install-opencode.sh rollback`. Rollback does not undo data migrations or change your channel.
-- Pin a specific release by passing its full tag to `bash install-opencode.sh tag TAG`.
+For a system package, run `bash install-opencode.sh deb --channel pr`.
+This downloads the verified `.deb` and prints the APT command. You can also open
+the file in a graphical package installer.
 
-The installer verifies GitHub’s SHA-256 digest before executing the binary. It refuses symlinked launchers and preserves the backup on identical installs. Restart any running service yourself. Use this script for fork updates. OpenCode’s built-in updater targets upstream. To suppress its automatic checks, set `"update": "disable"` in your global OpenCode configuration.
+## Channels
 
-### Debian system package
+| Channel | Source | Published |
+| --- | --- | --- |
+| `pr` (default) | Tested prereleases from this fork’s `dev` branch | Automatically |
+| `beta` | A selected `pr` build | Manually |
+| `main` | A selected `beta` build | Manually |
 
-Run `bash install-opencode.sh deb --channel pr` to download the verified package and print the exact APT command. Open the file with a graphical package installer or use that command. Repeat with the desired channel for upgrades.
+Here `pr` means prerelease. Pull requests never publish builds. A channel stays
+empty until its first release. The installer stops if the requested channel is
+empty or a checksum fails.
 
-Alternatively, download the `.deb` and `SHA256SUMS` from the same [release](https://github.com/Leander-Andersen/opencode/releases) into an empty folder and run
+- `bash install-opencode.sh update` updates the per-user binary on its saved channel.
+- `bash install-opencode.sh update --channel beta` switches to beta after a successful install.
+- `bash install-opencode.sh tag TAG` installs a specific release without changing the saved channel.
+- `bash install-opencode.sh rollback` swaps the per-user binary with the previous copy.
 
-```bash
-sha256sum -c --ignore-missing SHA256SUMS && sudo apt install ./opencode-leander_*.deb
-opencode-leander --version
-```
+Back up your data before testing a new build. Rollback only restores the executable.
+Restart any running service yourself. OpenCode’s built-in updater targets upstream.
+Set `"update": "disable"` in your global configuration to suppress its automatic checks.
 
-The package installs `/usr/bin/opencode-leander` without adding an APT repository. A service using `~/.opencode/bin/opencode` continues using that file.
+## Builds
 
-## Publishing
+A push to `dev` triggers the [Linux build and browser tests](./.github/workflows/fork-debian.yml).
+CI [packages the binary](./.github/fork/package-deb.sh), tests it on Debian and
+[checks installation, upgrade and rollback](./.github/workflows/fork-install.yml)
+before publishing the CLI archive, Debian package and checksums.
 
-A successful [dev build](./.github/workflows/fork-debian.yml) produces the [Debian package](./.github/fork/package-deb.sh) and CLI archive. The [installer workflow](./.github/workflows/fork-install.yml) tests the Actions artifacts as a regular Debian user before publishing a `pr-v…` tag with both files and checksums. Only this pre-publication test needs the authenticated `--channel actions` option. The separate `bootstrap` command explicitly installs upstream v2.7.0.
+To promote a build, open [Verify Debian installer](https://github.com/Leander-Andersen/opencode/actions/workflows/fork-install.yml),
+select **Run workflow** on `dev`, choose the destination channel and enter the
+version without the tag prefix. For example, `pr-v2.7.0-B.6.g0697c09e9b.L`
+takes `2.7.0-B.6.g0697c09e9b.L`. Promotion preserves the exact binaries and their
+embedded version. It does not rebuild from the current branch.
 
-To promote a build, a maintainer runs **Actions → Verify Debian installer → Run workflow** on `dev`, selects the destination channel and enters the exact version without the channel prefix. For example, a tag of `pr-v2.7.0-B.4.g058faf0d9b.L` takes the input `2.7.0-B.4.g058faf0d9b.L`. Promotion to `main` requires the corresponding `beta` release.
-
-## Agents
-
-OpenCode includes two built-in agents you can switch between with the `Tab` key.
-
-- **build** - Default, full-access agent for development work
-- **plan** - Read-only agent for analysis and code exploration
-  - Denies file edits by default
-  - Asks permission before running bash commands
-  - Ideal for exploring unfamiliar codebases or planning changes
-
-Also included is a **general** subagent for complex searches and multistep tasks.
-This is used internally and can be invoked using `@general` in messages.
-
-Learn more about [agents](https://opencode.ai/docs/agents).
-
-## Project resources
-
-- [Upstream configuration documentation](https://opencode.ai/docs)
-- [Contributing guidelines](./CONTRIBUTING.md)
-- [MIT license](./LICENSE)
+[Configuration](https://opencode.ai/docs) · [Contributing](./CONTRIBUTING.md) · [License](./LICENSE)
