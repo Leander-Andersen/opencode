@@ -1,47 +1,60 @@
-# OpenCode · Leander beta
+# OpenCode · Leander
 
-**[Download the Debian build](https://github.com/Leander-Andersen/opencode/actions/workflows/fork-debian.yml?query=branch%3Adev+event%3Apush+is%3Asuccess)** · [Installer](./install-opencode.sh) · [Installer tests](https://github.com/Leander-Andersen/opencode/actions/workflows/fork-install.yml)
+**[Download from Releases](https://github.com/Leander-Andersen/opencode/releases)** · [Installer](./install-opencode.sh) · [Builds](https://github.com/Leander-Andersen/opencode/actions/workflows/fork-debian.yml) · [Installer checks and publishing](https://github.com/Leander-Andersen/opencode/actions/workflows/fork-install.yml)
 
-This independent fork of [OpenCode](https://github.com/anomalyco/opencode) builds the AI coding CLI and embedded web UI for **Debian amd64 (x86-64, glibc)**. Leander beta builds come from this repository’s `dev` branch. The upstream OpenCode team does not publish or support these builds.
+This independent fork of [OpenCode](https://github.com/anomalyco/opencode) packages the CLI and embedded web UI for **Debian amd64 (x86-64, glibc)**. The upstream OpenCode team does not publish or support these builds.
 
-## Install the Debian package
+## Choose a channel
 
-Sign in to GitHub, open the [successful dev builds](https://github.com/Leander-Andersen/opencode/actions/workflows/fork-debian.yml?query=branch%3Adev+event%3Apush+is%3Asuccess), and select the newest successful **push**. Under **Artifacts**, download **`opencode-leander-deb-…`**. Extract the ZIP into an empty folder. In that folder, run
+| Channel | What you get | Publication |
+| --- | --- | --- |
+| **`pr`** (default) | The latest published prerelease from this fork’s `dev` branch | Automatic after build, browser, packaging and installer checks pass |
+| `beta` | A selected `pr` build | Manual promotion to a beta prerelease |
+| `main` | A selected `beta` build | Manual promotion to a regular release |
 
-```bash
-sha256sum -c SHA256SUMS && sudo apt install ./opencode-leander_*.deb
-opencode-leander --version
-```
+Here `pr` means **prerelease**. Pull requests and feature branches cannot publish. Empty channels report an error and leave your installation alone. Promotion copies the verified assets unchanged, so the embedded build version stays the same. In `2.7.0-B.4.g058faf0d9b.L`, **B** marks a development build, **4** is the build number, **g058faf0d9b** identifies the commit, and **L** means Leander.
 
-You can also open the verified `.deb` in a graphical package installer. Repeat with a newer package to upgrade. This installs `/usr/bin/opencode-leander` without adding an APT repository. An existing service that runs `~/.opencode/bin/opencode` will keep using that file.
+## Install or update
 
-## Get the latest build from the terminal
-
-Run these commands as your regular user. Install the [GitHub CLI](https://cli.github.com/) and sign in with `gh auth login` if needed. GitHub requires authentication to download Actions artifacts. The installer also needs Bash, curl, CA certificates, Python 3, flock, cmp and GNU coreutils.
+Use your regular account. Public releases need no GitHub login. The installer requires Bash, curl, CA certificates, Python 3, flock, cmp and GNU coreutils. Download and review it in a clean directory, then run it with Bash even if you use Zsh.
 
 ```bash
 curl -fsSL --proto '=https' https://raw.githubusercontent.com/Leander-Andersen/opencode/dev/install-opencode.sh -o install-opencode.sh
 less install-opencode.sh
 ```
 
-Choose one installation method. Run the script with Bash even if your login shell is Zsh.
+### Per-user executable
 
-| Goal | Command |
-| --- | --- |
-| Download the verified system package and print its APT command | `bash install-opencode.sh deb` |
-| Install the fork at `~/.opencode/bin/opencode` | `bash install-opencode.sh install` |
-| Update that per-user binary | `bash install-opencode.sh update` |
-| Restore the previous per-user binary | `bash install-opencode.sh rollback` |
+```bash
+bash install-opencode.sh install --channel pr
+~/.opencode/bin/opencode --version
+```
 
-The script checks GitHub’s artifact digest and the enclosed SHA-256 checksum. Identical installs leave the binary and backup alone. Restart any running service yourself. Rollback only swaps the executable. Back up your data before trying a beta.
+- Update on the saved channel with `bash install-opencode.sh update`.
+- Switch channels with `bash install-opencode.sh update --channel beta` or `bash install-opencode.sh update --channel main` once those channels have builds.
+- Restore the previous executable with `bash install-opencode.sh rollback`. Rollback does not undo data migrations or change your channel.
+- Pin a specific release by passing its full tag to `bash install-opencode.sh tag TAG`.
 
-**Use the same method for updates.** OpenCode’s built-in updater targets upstream. To suppress automatic checks, set `"update": "disable"` in your global OpenCode configuration. The installer’s `bootstrap` command explicitly installs upstream v2.7.0.
+The installer verifies GitHub’s SHA-256 digest before executing the binary. It refuses symlinked launchers and preserves the backup on identical installs. Restart any running service yourself. Use this script for fork updates. OpenCode’s built-in updater targets upstream. To suppress its automatic checks, set `"update": "disable"` in your global OpenCode configuration.
 
-## How builds work
+### Debian system package
 
-Each push to `dev` runs the [build and browser tests](./.github/workflows/fork-debian.yml). The [package script](./.github/fork/package-deb.sh) produces the Debian package. CI installs and removes it in a clean Debian container, then uploads the package and CLI as separate Actions artifacts for 90 days. A [follow-up job](./.github/workflows/fork-install.yml) tests the installer, upgrade and rollback.
+Run `bash install-opencode.sh deb --channel pr` to download the verified package and print the exact APT command. Open the file with a graphical package installer or use that command. Repeat with the desired channel for upgrades.
 
-In `2.7.0-B.3.g6eee3fc54d.L`, **B** means beta, **3** is the build number, **g6eee3fc54d** identifies the source commit and **L** means Leander.
+Alternatively, download the `.deb` and `SHA256SUMS` from the same [release](https://github.com/Leander-Andersen/opencode/releases) into an empty folder and run
+
+```bash
+sha256sum -c --ignore-missing SHA256SUMS && sudo apt install ./opencode-leander_*.deb
+opencode-leander --version
+```
+
+The package installs `/usr/bin/opencode-leander` without adding an APT repository. A service using `~/.opencode/bin/opencode` continues using that file.
+
+## Publishing
+
+A successful [dev build](./.github/workflows/fork-debian.yml) produces the [Debian package](./.github/fork/package-deb.sh) and CLI archive. The [installer workflow](./.github/workflows/fork-install.yml) tests the Actions artifacts as a regular Debian user before publishing a `pr-v…` tag with both files and checksums. Only this pre-publication test needs the authenticated `--channel actions` option. The separate `bootstrap` command explicitly installs upstream v2.7.0.
+
+To promote a build, a maintainer runs **Actions → Verify Debian installer → Run workflow** on `dev`, selects the destination channel and enters the exact version without the channel prefix. For example, a tag of `pr-v2.7.0-B.4.g058faf0d9b.L` takes the input `2.7.0-B.4.g058faf0d9b.L`. Promotion to `main` requires the corresponding `beta` release.
 
 ## Agents
 

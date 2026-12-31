@@ -5,6 +5,15 @@ on:
     branches: [dev]
     types: [completed]
   workflow_dispatch:
+    inputs:
+      channel:
+        description: Verify Actions artifacts, or promote an existing version
+        type: choice
+        options: [verify, beta, main]
+        default: verify
+      version:
+        description: Exact version for promotion, e.g. 2.7.0-B.4.g058faf0d9b.L
+        type: string
 
 permissions:
   actions: read
@@ -15,13 +24,16 @@ jobs:
     if: >-
       github.repository == 'Leander-Andersen/opencode' &&
       github.ref == 'refs/heads/dev' &&
-      (github.event_name == 'workflow_dispatch' ||
+      ((github.event_name == 'workflow_dispatch' && inputs.channel == 'verify') ||
        (github.event.workflow_run.conclusion == 'success' &&
         github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_sha == github.sha &&
         github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     container: debian:trixie-slim
+    outputs:
+      version: ${{ steps.test.outputs.version }}
     steps:
       - name: Prepare a regular Debian user
         run: |
@@ -31,8 +43,9 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           persist-credentials: false
-          ref: dev
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - name: Install from GitHub, upgrade and roll back
+        id: test
         env:
           GH_TOKEN: ${{ github.token }}
           EXPECTED: ${{ github.event.workflow_run.head_sha }}
@@ -42,22 +55,52 @@ jobs:
           runuser -u tester -- bash -eu <<'TEST'
           cd "$HOME"
           bin=.opencode/bin/opencode
-          bash install-opencode.sh deb
+          bash install-opencode.sh deb --channel actions
           test "$(dpkg-deb -f ./opencode-leander_*.deb Package)" = opencode-leander
           test ! -e .opencode/bin/opencode
-          bash install-opencode.sh install
+          bash install-opencode.sh install --channel actions
           dev=$(sha256sum "$bin")
+          "$bin" --version > tested-version
           if [[ -n $EXPECTED ]]; then
             [[ $("$bin" --version) == *"-B."*".g${EXPECTED:0:10}.L" ]]
           fi
           bash install-opencode.sh bootstrap
           base=$(sha256sum "$bin")
           [[ $base != "$dev" ]]
-          bash install-opencode.sh update
+          bash install-opencode.sh update --channel actions
           [[ $(sha256sum "$bin") == "$dev" ]]
           inode=$(stat -c %i "$bin")
-          bash install-opencode.sh update
+          bash install-opencode.sh update --channel actions
           [[ $(stat -c %i "$bin") == "$inode" ]]
           bash install-opencode.sh rollback
           [[ $(sha256sum "$bin") == "$base" ]]
           TEST
+          version=$(cat /home/tester/tested-version)
+          echo "version=${version#opencode v}" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: install
+    if: >-
+      always() && !cancelled() &&
+      github.repository == 'Leander-Andersen/opencode' &&
+      github.ref == 'refs/heads/dev' &&
+      ((github.event_name == 'workflow_run' && needs.install.result == 'success') ||
+       (github.event_name == 'workflow_dispatch' && (inputs.channel == 'beta' || inputs.channel == 'main')))
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/fork
+      - name: Publish verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ inputs.channel || 'pr' }}
+          VERSION: ${{ needs.install.outputs.version || inputs.version }}
+          BUILD_RUN: ${{ github.event.workflow_run.id }}
+          BUILD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: python3 -I .github/fork/publish.py

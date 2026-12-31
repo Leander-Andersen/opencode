@@ -6,18 +6,22 @@
 #   less install-opencode.sh
 # Review the file, then run with bash as your regular user (including from Zsh).
 # Requires curl, CA certificates, Python 3, flock, cmp and GNU coreutils.
-# For install/update/deb, install gh and run gh auth login once (Actions read access).
-#   bash install-opencode.sh bootstrap   # pinned upstream executable with web UI
-#   bash install-opencode.sh install     # latest successful dev push in the fork
-#   bash install-opencode.sh update      # same selection as install
-#   bash install-opencode.sh deb         # download verified .deb here, without installing
+# Public releases need no GitHub login. pr follows tested dev prereleases.
+# beta and main require separately promoted releases. Empty channels fail closed.
+#   bash install-opencode.sh install                 # default pr
+#   bash install-opencode.sh update                  # last successful per-user channel
+#   bash install-opencode.sh update --channel beta   # switch to beta
+#   bash install-opencode.sh deb --channel main      # download a .deb only (default pr)
+#   bash install-opencode.sh bootstrap               # pinned upstream v2.7.0
 # Open the downloaded package with a graphical package installer or use the printed
 # apt command. This installs /usr/bin/opencode-leander separately. It does not add
 # an APT repository. Repeat deb and apt install to upgrade the system package.
 #   bash install-opencode.sh tag TAG     # explicit published fork release
 #   bash install-opencode.sh rollback    # swap with the previous local executable
 #
-# GitHub artifacts expire. Failed downloads never fall back to upstream.
+# Only --channel actions uses expiring dev artifacts and needs authenticated gh.
+# actions, tag, bootstrap, deb and rollback leave the per-user channel unchanged.
+# Failed downloads never fall back to another channel or upstream.
 # Digests check transfer integrity. Trust the fork, its workflows and local backup.
 # Identical bytes leave both files untouched. Rollback cannot undo data migrations.
 # OpenCode's own updater targets upstream. Use this script instead of opencode upgrade.
@@ -32,14 +36,28 @@ umask 077
 repo=Leander-Andersen/opencode
 die() { printf '%s\n' "$*" >&2; exit 1; }
 usage() {
-  echo "Usage: bash install-opencode.sh bootstrap | install | update | deb | rollback | tag TAG"
+  echo "Usage: bash install-opencode.sh {install|update|deb} [--channel pr|beta|main|actions]"
+  echo "       bash install-opencode.sh bootstrap | rollback | tag TAG"
 }
 dev_sha=
+channel=
+expected_version=
+pinned_tag=
 mode=${1:-help}
 case "$mode" in
   help|-h|--help) usage; exit 0 ;;
-  tag) [[ $# == 2 && $2 =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]] || die 'Provide one release tag.' ;;
-  install|update|deb|bootstrap|rollback) [[ $# == 1 ]] || die 'Unexpected arguments.' ;;
+  tag)
+    [[ $# == 2 && $2 =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]] || die 'Provide one release tag.'
+    pinned_tag=$2
+    ;;
+  install|update|deb)
+    if [[ $# != 1 ]]; then
+      [[ $# == 3 && $2 == --channel && $3 =~ ^(pr|beta|main|actions)$ ]] ||
+        die 'Expected --channel pr, beta, main or actions.'
+      channel=$3
+    fi
+    ;;
+  bootstrap|rollback) [[ $# == 1 ]] || die 'Unexpected arguments.' ;;
   *) usage >&2; exit 2 ;;
 esac
 [[ $EUID != 0 ]] || die 'Run as the OpenCode user, without sudo.'
@@ -60,9 +78,17 @@ else
   mkdir -p "$dir"
   exec 9<"$dir"
   flock -n 9 || die 'Another installation is running.'
-  for f in "$bin" "$backup"; do
+  channel_file="$dir/.opencode-channel"
+  for f in "$bin" "$backup" "$channel_file"; do
     [[ ! -L $f && ( ! -e $f || -f $f ) ]] || die "Refusing to replace $f"
   done
+  if [[ $mode == update && -z $channel && -f $channel_file ]]; then
+    channel=$(<"$channel_file")
+    [[ $channel =~ ^(pr|beta|main)$ ]] || die 'Invalid saved channel. Specify --channel explicitly.'
+  fi
+fi
+if [[ $mode == install || $mode == update || $mode == deb ]]; then
+  channel=${channel:-pr}
 fi
 tmp=$(mktemp -d "$dir/.install.XXXXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
@@ -138,45 +164,101 @@ with zipfile.ZipFile(archive) as bundle:
 PY
 }
 
+# The latest-release endpoint omits prereleases. Scan newest first, including
+# older pages when a quieter channel has no releases on the first page.
+resolve_release() {
+  local page=1 selector
+  while :; do
+    selector="?per_page=100&page=$page"
+    if [[ -n $pinned_tag ]]; then selector="/tags/$pinned_tag"; fi
+    get "https://api.github.com/repos/$repo/releases$selector" "$tmp/release.json" ||
+      die "Cannot fetch $repo release metadata. No fallback."
+    python3 -I - "$tmp/release.json" "$channel" "$mode" "$pinned_tag" > "$tmp/meta" <<'PY'
+import json, re, sys
+
+path, channel, mode, pinned = sys.argv[1:]
+with open(path) as f:
+    data = json.load(f)
+if pinned:
+    release = data
+    if release["tag_name"] != pinned or release["draft"] is not False:
+        sys.exit("Draft or mismatched release tag")
+else:
+    if not isinstance(data, list):
+        sys.exit("Invalid GitHub release list")
+    release = next((r for r in data if r["draft"] is False
+                    and r["tag_name"].startswith(channel + "-v")), None)
+    if release is None:
+        if len(data) == 100:
+            sys.exit(0)  # Empty metadata signals the next page.
+        sys.exit(f"No published {channel} release. No fallback.")
+
+tag = release["tag_name"]
+if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", tag):
+    sys.exit("Unsupported release tag")
+if tag.startswith(("pr-v", "beta-v", "main-v")):
+    track, version = tag.split("-v", 1)
+    if release["prerelease"] is not (track != "main"):
+        sys.exit("Release type does not match channel")
+    sha = release.get("target_commitish", "")
+    if not (re.fullmatch(r"[0-9a-f]{40}", sha) and
+            re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+-B\.[0-9]+\.g" + sha[:10] + r"\.L", version)):
+        sys.exit("Release version does not match the source commit")
+if mode == "deb":
+    version = tag.split("-v", 1)[1]
+    names = [f"opencode-leander_{version}_amd64.deb"]
+elif pinned:
+    names = ["opencode-linux-x64-baseline.tar.gz", "opencode-linux-x64.tar.gz", "opencode-linux-x64"]
+else:
+    names = ["opencode-linux-x64-baseline.tar.gz"]
+
+for name in names:
+    assets = [a for a in release["assets"] if a["name"] == name]
+    if not assets:
+        continue
+    if len(assets) != 1 or assets[0]["state"] != "uploaded":
+        sys.exit("Incomplete or ambiguous release asset")
+    digest = assets[0].get("digest") or ""
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+        sys.exit("Missing GitHub SHA-256 for " + name)
+    print(tag, name, digest[7:])
+    break
+else:
+    sys.exit("No matching Linux x64 asset for " + tag)
+PY
+    if [[ -s $tmp/meta ]]; then break; fi
+    ((page += 1))
+  done
+  read -r tag asset digest < "$tmp/meta"
+}
+
+remember_channel() {
+  case "$channel" in
+    pr|beta|main)
+      printf '%s\n' "$channel" > "$tmp/channel"
+      mv -Tf "$tmp/channel" "$channel_file"
+      ;;
+  esac
+}
+
 if [[ $mode == rollback ]]; then
   [[ -f $backup ]] || die 'No previous binary available.'
   cp "$backup" "$tmp/candidate"
 else
-  if [[ $mode == install || $mode == update || $mode == deb ]]; then
+  if [[ $channel == actions ]]; then
     download_dev
     read -r dev_sha asset digest < "$tmp/meta"
-  elif [[ $mode == bootstrap ]]; then
-    repo=anomalyco/opencode
-    tag=v2.7.0
-    asset=opencode-linux-x64-baseline.tar.gz
-    digest=da3079ad0a80fa2c4c751ac5a14e1d6f7877f2529cbc417a039fe563e7171c60
   else
-    selector="tags/$2"
-    get "https://api.github.com/repos/$repo/releases/$selector" "$tmp/release.json" ||
-      die "Cannot fetch $repo release $selector. No upstream fallback. Use bootstrap for upstream v2.7.0."
-    python3 -I - "$tmp/release.json" "${2:-}" > "$tmp/meta" <<'PY'
-import json, re, sys
-with open(sys.argv[1]) as f:
-    release = json.load(f)
-tag = release["tag_name"]
-if release["draft"] is not False or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", tag):
-    sys.exit("Draft or unsupported tag")
-if sys.argv[2] and tag != sys.argv[2]:
-    sys.exit("Release tag mismatch")
-assets = {a["name"]: a for a in release["assets"] if a["state"] == "uploaded"}
-for name in ("opencode-linux-x64-baseline.tar.gz", "opencode-linux-x64.tar.gz", "opencode-linux-x64"):
-    if name in assets:
-        digest = assets[name].get("digest") or ""
-        if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
-            sys.exit("No valid GitHub SHA-256 digest for " + name)
-        print(tag, name, digest[7:])
-        break
-else:
-    sys.exit("No compatible Linux x64 release asset. Source archives are not executables.")
-PY
-    read -r tag asset digest < "$tmp/meta"
-  fi
-  if [[ $mode == bootstrap || $mode == tag ]]; then
+    if [[ $mode == bootstrap ]]; then
+      repo=anomalyco/opencode
+      tag=v2.7.0
+      asset=opencode-linux-x64-baseline.tar.gz
+      digest=da3079ad0a80fa2c4c751ac5a14e1d6f7877f2529cbc417a039fe563e7171c60
+      expected_version=$tag
+    else
+      resolve_release
+      if [[ $tag =~ ^(pr|beta|main)-(v.+)$ ]]; then expected_version=${BASH_REMATCH[2]}; fi
+    fi
     echo "Downloading $repo $tag • $asset"
     get "https://github.com/$repo/releases/download/$tag/$asset" "$tmp/download"
   fi
@@ -226,7 +308,9 @@ mkdir "$tmp/home"
 version=$(cd "$tmp/home" && env -i HOME="$tmp/home" PATH=/usr/bin:/bin OPENCODE_DISABLE_AUTOUPDATE=1 \
   timeout -k 5 30 "$tmp/candidate" --version 9<&-)
 [[ $version =~ ^opencode\ v[0-9]+\.[0-9]+\.[0-9]+([+-][a-zA-Z0-9.+-]+)?$ ]] || die 'Unexpected version response.'
-if [[ $mode == bootstrap && $version != 'opencode v2.7.0' ]]; then die 'Unexpected bootstrap version.'; fi
+if [[ -n $expected_version && $version != "opencode $expected_version" ]]; then
+  die 'Binary version does not match the release tag.'
+fi
 # Accept the first unbranded dev build while its successor is building.
 if [[ -n $dev_sha && $version != *"-B."*".g${dev_sha:0:10}.L" && $version != *"-dev.${dev_sha:0:10}" ]]; then
   die 'Binary does not match the selected dev commit.'
@@ -234,6 +318,7 @@ fi
 echo "$version"
 if [[ -f $bin ]]; then
   if cmp -s "$bin" "$tmp/candidate"; then
+    remember_channel
     echo "Identical binary already installed."
     exit 0
   elif [[ $? != 1 ]]; then
@@ -243,5 +328,6 @@ if [[ -f $bin ]]; then
   mv -Tf "$tmp/previous" "$backup"
 fi
 mv -Tf "$tmp/candidate" "$bin"
+remember_channel
 echo "Installed $bin. Existing processes keep running until you restart them."
 echo 'No configuration or service changes. Rollback only restores the executable.'
