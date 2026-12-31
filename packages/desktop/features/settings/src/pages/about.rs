@@ -218,7 +218,6 @@ fn view_impl<H: AboutHost>(s: &dyn SettingsHost, p: &Pal) -> El {
             .key("settings-about-updates")
             .role("button")
             .label_static("Server updates")
-            .cursor(Cursor::Pointer)
             .focus_default(p)
             .px(12.0)
             .h(30.0)
