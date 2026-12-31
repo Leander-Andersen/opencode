@@ -48,18 +48,24 @@ export async function releases() {
   if (!response.ok) throw new Error(`GitHub release lookup failed (HTTP ${response.status}).`)
   const result = catalog(await response.json())
   if (Option.isNone(result)) throw new Error("Unexpected GitHub release data.")
-  return result.value.flatMap((release) => {
-    const tag = release.tag_name
-    const match = pattern.exec(tag)
-    if (!match || release.draft || !release.published_at || release.prerelease !== (match[1] !== "main")) return []
-    if (!/^[a-f0-9]{40}$/.test(release.target_commitish) || !release.target_commitish.startsWith(match[3])) return []
-    const assets = release.assets.filter((asset) => asset.name === "opencode-linux-x64-baseline.tar.gz")
-    if (assets.length !== 1 || assets[0].state !== "uploaded" || !/^sha256:[a-f0-9]{64}$/.test(assets[0].digest ?? ""))
-      return []
-    return [
-      { tag, version: match[2], notes: release.body?.trim().slice(0, 8192) ?? "", published: release.published_at },
-    ]
-  })
+  return result.value
+    .toSorted((a, b) => (b.published_at ?? "").localeCompare(a.published_at ?? ""))
+    .flatMap((release) => {
+      const tag = release.tag_name
+      const match = pattern.exec(tag)
+      if (!match || release.draft || !release.published_at || release.prerelease !== (match[1] !== "main")) return []
+      if (!/^[a-f0-9]{40}$/.test(release.target_commitish) || !release.target_commitish.startsWith(match[3])) return []
+      const assets = release.assets.filter((asset) => asset.name === "opencode-linux-x64-baseline.tar.gz")
+      if (
+        assets.length !== 1 ||
+        assets[0].state !== "uploaded" ||
+        !/^sha256:[a-f0-9]{64}$/.test(assets[0].digest ?? "")
+      )
+        return []
+      return [
+        { tag, version: match[2], notes: release.body?.trim().slice(0, 8192) ?? "", published: release.published_at },
+      ]
+    })
 }
 
 export async function install(tag: string): Promise<void> {

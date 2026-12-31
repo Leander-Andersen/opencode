@@ -44,3 +44,17 @@ test("only published fork builds with matching revision and a single checksummed
 test("running from source never installs over the user's executable", async () => {
   await expect(install(release.tag_name)).rejects.toThrow("per-user OpenCode installation")
 })
+
+test("newer publications appear first even when GitHub returns build 9 before 10", async () => {
+  const newer = {
+    ...release,
+    tag_name: release.tag_name.replace("B.9.", "B.10."),
+    published_at: "2027-01-01T12:00:00Z",
+  }
+  const request = spyOn(globalThis, "fetch").mockResolvedValue(Response.json([release, newer]))
+  try {
+    expect((await releases()).map((entry) => entry.tag)).toEqual([newer.tag_name, release.tag_name])
+  } finally {
+    request.mockRestore()
+  }
+})

@@ -78,6 +78,9 @@ empty or a checksum fails.
 - `bash install-opencode.sh tag TAG` installs a specific release without changing the saved channel.
 - `bash install-opencode.sh rollback` swaps the per-user binary with the previous copy.
 
+The per-user installer keeps only `opencode` and one `opencode.previous` backup.
+Each upgrade replaces that backup. Downloads and staging files are temporary.
+
 Back up your data before testing a new build. Rollback only restores the executable.
 Restart any running service yourself. OpenCode’s built-in updater targets upstream.
 Set `"update": "disable"` in your global configuration to suppress its automatic checks.

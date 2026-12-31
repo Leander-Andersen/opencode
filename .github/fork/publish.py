@@ -72,9 +72,10 @@ def promote(source, version):
 
 
 def changes(sha):
-    previous = next((r["target_commitish"] for r in api("releases?per_page=100")
+    previous = max((r for r in api("releases?per_page=100")
                      if not r["draft"] and re.fullmatch("pr-v" + VERSION, r["tag_name"])
-                     and re.fullmatch("[a-f0-9]{40}", r["target_commitish"])), None)
+                     and re.fullmatch("[a-f0-9]{40}", r["target_commitish"])),
+                    key=lambda r: (r["published_at"], r["id"]), default={}).get("target_commitish")
     if not previous or previous == sha:
         return ""
     comparison = api(f"compare/{previous}...{sha}")

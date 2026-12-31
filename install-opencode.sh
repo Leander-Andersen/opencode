@@ -164,8 +164,8 @@ with zipfile.ZipFile(archive) as bundle:
 PY
 }
 
-# The latest-release endpoint omits prereleases. Scan newest first, including
-# older pages when a quieter channel has no releases on the first page.
+# The latest-release endpoint omits prereleases. Compare publication timestamps
+# explicitly because GitHub can list build 9 ahead of build 10.
 resolve_release() {
   local page=1 selector
   while :; do
@@ -186,8 +186,9 @@ if pinned:
 else:
     if not isinstance(data, list):
         sys.exit("Invalid GitHub release list")
-    release = next((r for r in data if r["draft"] is False
-                    and r["tag_name"].startswith(channel + "-v")), None)
+    release = max((r for r in data if r["draft"] is False
+                   and r["tag_name"].startswith(channel + "-v")),
+                  key=lambda r: (r["published_at"], r["id"]), default=None)
     if release is None:
         if len(data) == 100:
             sys.exit(0)  # Empty metadata signals the next page.

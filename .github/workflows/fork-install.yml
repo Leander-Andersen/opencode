@@ -74,6 +74,9 @@ jobs:
           [[ $(stat -c %i "$bin") == "$inode" ]]
           bash install-opencode.sh rollback
           [[ $(sha256sum "$bin") == "$base" ]]
+          # Repeated upgrades and rollback keep exactly one backup and no staging files.
+          [[ $(find .opencode/bin -mindepth 1 ! -name .opencode-channel -printf '%f\n' | sort) == $'opencode\nopencode.previous' ]]
+          [[ $(sha256sum "$bin.previous" | cut -d' ' -f1) == "${dev%% *}" ]]
           TEST
           version=$(cat /home/tester/tested-version)
           echo "version=${version#opencode v}" >> "$GITHUB_OUTPUT"
